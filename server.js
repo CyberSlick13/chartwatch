@@ -50,9 +50,9 @@ const REGIONS_BY_PLATFORM = {
   youtube: COUNTRY_IDS,
   apple: COUNTRY_IDS,
   deezer: COUNTRY_IDS.concat(["gl"]), // "gl" is Deezer's worldwide chart
-  trending: ["gl"], // TMDB's trending list is worldwide only
-  cinemas: COUNTRY_IDS,
-  popular: COUNTRY_IDS
+  trending: ["gl"], // all three film lists are worldwide
+  cinemas: ["gl"],
+  popular: ["gl"]
 };
 const MOVIE_PLATFORMS = ["trending", "cinemas", "popular"];
 
@@ -304,8 +304,7 @@ async function deezerChart(region) {
 }
 
 
-// Movies, from TMDB (themoviedb.org). Needs TMDB_API_KEY. Three lists: trending this week (worldwide), in cinemas now, and popular.
-// A country list uses TMDB's release data for that country. If TMDB has too little for a country, the worldwide list is shown and marked as a fallback.
+// Movies, from TMDB (themoviedb.org). Needs TMDB_API_KEY. Three worldwide lists: trending this week, in cinemas now, and popular.
 async function tmdbGet(pathAndQuery) {
   if (!TMDB_KEY) throw new Error("TMDB_API_KEY is not set");
   const bearer = TMDB_KEY.length > 60; // the long read-access token is a JWT; the v3 key is 32 characters
@@ -347,28 +346,16 @@ async function tmdbPages(basePath) {
   return all;
 }
 
-function movieListPath(kind, regionCode) {
-  const reg = regionCode ? "&region=" + regionCode : "";
+function movieListPath(kind) {
   if (kind === "trending") return "/trending/movie/week?language=en-US";
-  if (kind === "popular") return "/movie/popular?language=en-US" + reg;
+  if (kind === "popular") return "/movie/popular?language=en-US";
   // In cinemas: films with a cinema release in the last 45 days, most popular first.
   return "/discover/movie?language=en-US&sort_by=popularity.desc&with_release_type=2|3" +
-    "&release_date.gte=" + isoDay(-45) + "&release_date.lte=" + isoDay(0) + reg;
+    "&release_date.gte=" + isoDay(-45) + "&release_date.lte=" + isoDay(0);
 }
 
-async function movieChart(kind, region) {
-  let scope = "worldwide";
-  let results = [];
-  if (region !== "gl") {
-    try {
-      results = await tmdbPages(movieListPath(kind, COUNTRIES[region].yt));
-      if (results.length >= 10) scope = "country"; else results = [];
-    } catch (e) {
-      console.error("TMDB " + kind + " " + region + ":", e.message);
-      results = [];
-    }
-  }
-  if (!results.length) results = await tmdbPages(movieListPath(kind, null));
+async function movieChart(kind) {
+  const results = await tmdbPages(movieListPath(kind));
   const genres = await movieGenres();
 
   const items = results.filter(function (m) { return m && m.id && m.title; }).slice(0, CHART_SIZE).map(function (m, i) {
@@ -387,7 +374,7 @@ async function movieChart(kind, region) {
     };
   });
   if (!items.length) throw new Error("TMDB returned no films");
-  return { unit: "TMDB score", scope: scope, items: items };
+  return { unit: "TMDB score", scope: "worldwide", items: items };
 }
 
 const trailerCache = new Map(); // film id -> { at, embed }
@@ -406,9 +393,9 @@ async function movieTrailer(id) {
 // Spotify and SoundCloud have no open chart feed for new developers (see README), so they are not listed here.
 const FETCHERS = {
   youtube: youtubeChart, apple: appleChart, deezer: deezerChart,
-  trending: function (region) { return movieChart("trending", region); },
-  cinemas: function (region) { return movieChart("cinemas", region); },
-  popular: function (region) { return movieChart("popular", region); }
+  trending: function () { return movieChart("trending"); },
+  cinemas: function () { return movieChart("cinemas"); },
+  popular: function () { return movieChart("popular"); }
 };
 
 async function getChart(platform, region, force) {
