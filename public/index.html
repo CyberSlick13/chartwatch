@@ -319,8 +319,8 @@ const PLATFORMS = {
              logo: { light: "/logos/deezer.png", dark: "/logos/deezer.png", ratio: 3.614, h: 24, chipOnDark: true } },
   // Movies, from TMDB. These have no logo of their own, so a coloured dot and the list name are shown.
   trending: { name: "Trending this week", group: "movies", color: "var(--mv1)", unit: "TMDB score", link: "https://www.themoviedb.org/movie", linkText: "Open on TMDB", onlyWorldwide: true },
-  cinemas:  { name: "In cinemas",         group: "movies", color: "var(--mv2)", unit: "TMDB score", link: "https://www.themoviedb.org/movie/now-playing", linkText: "Open on TMDB" },
-  popular:  { name: "Popular",            group: "movies", color: "var(--mv3)", unit: "TMDB score", link: "https://www.themoviedb.org/movie", linkText: "Open on TMDB" }
+  cinemas:  { name: "In cinemas",         group: "movies", color: "var(--mv2)", unit: "TMDB score", link: "https://www.themoviedb.org/movie/now-playing", linkText: "Open on TMDB", onlyWorldwide: true },
+  popular:  { name: "Popular",            group: "movies", color: "var(--mv3)", unit: "TMDB score", link: "https://www.themoviedb.org/movie", linkText: "Open on TMDB", onlyWorldwide: true }
 };
 Object.keys(PLATFORMS).forEach(function (k) { if (!PLATFORMS[k].group) PLATFORMS[k].group = "music"; });
 /* Keep these in step with COUNTRIES in server.js. */
@@ -671,7 +671,7 @@ async function render() {
     return o;
   }));
   regionSelect.value = region;
-  regionSelect.disabled = regions.length === 1;
+  regionSelect.hidden = p.group === "movies"; // film lists are worldwide, so no country picker
   const link = document.getElementById("panel-link");
   link.href = p.link;
   link.textContent = p.linkText || "Open the official chart";
