@@ -2,6 +2,12 @@
 
 Top charts from YouTube, Apple Music and Deezer on one page, for Nigeria, Ghana, South Africa, Kenya, the United Kingdom and the United States (plus Deezer's worldwide chart). Each chart shows the top 10 with a button for the top 50, and most rows have a 30-second preview. Spotify and SoundCloud are not listed because neither gives new developers open access to chart data (checked November 2026: Spotify's Development Mode can't read public playlists like Top 50, and SoundCloud's self-serve API needs an Artist Pro plan). The footer links to their official charts.
 
+## Movies
+
+A Music / Movies switch at the top opens three film lists from TMDB: Trending this week (worldwide), In cinemas (films released in the last 45 days, per country) and Popular (per country). Rows show the poster, year, genres and TMDB's score (hidden for films with fewer than 20 votes). The play button opens the film's YouTube trailer, limited to a 30-second slice, and the server looks the trailer up only when someone presses play. If TMDB has fewer than 10 films for a country, the worldwide list is shown and says so.
+
+Setup: create a free account at themoviedb.org, request an API key under Settings, API, and add it as `TMDB_API_KEY` (on Render: Environment tab, Add Environment Variable). Without it the Music section works as before and the Movies lists show sample-data notices. TMDB's terms require crediting TMDB with its logo and the line "This product uses the TMDB API but is not endorsed or certified by TMDB." The line is in the page footer (shown in Movies mode). Put TMDB's logo file at `public/logos/tmdb.svg` (use the exact file TMDB supplies) and it appears beside the line. Free for non-commercial use only; if the site ever earns money, TMDB requires a commercial license.
+
 ## Run it on your computer
 
 1. Get a YouTube API key: in Google Cloud Console, create a project, enable "YouTube Data API v3", then create an API key. A standard key starts with `AIza`.

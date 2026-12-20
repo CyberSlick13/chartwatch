@@ -29,6 +29,8 @@ const REDIS_URL = cleanSetting(process.env.UPSTASH_REDIS_REST_URL);
 const REDIS_TOKEN = cleanSetting(process.env.UPSTASH_REDIS_REST_TOKEN);
 const USE_REDIS = Boolean(REDIS_URL && REDIS_TOKEN);
 const HISTORY_KEY = "chartwatch:history";
+// TMDB (movies). Either the long "API Read Access Token" (starts with eyJ) or the short v3 "API Key" works.
+const TMDB_KEY = cleanSetting(process.env.TMDB_API_KEY);
 const CACHE_MS = 60 * 60 * 1000; // refresh each chart at most once an hour
 const KEEP_DAYS = 3; // daily snapshots kept per chart. Only the latest earlier day is used for the arrows.
 const CHART_SIZE = 50;
@@ -47,8 +49,12 @@ const COUNTRY_IDS = Object.keys(COUNTRIES);
 const REGIONS_BY_PLATFORM = {
   youtube: COUNTRY_IDS,
   apple: COUNTRY_IDS,
-  deezer: COUNTRY_IDS.concat(["gl"]) // "gl" is Deezer's worldwide chart
+  deezer: COUNTRY_IDS.concat(["gl"]), // "gl" is Deezer's worldwide chart
+  trending: ["gl"], // TMDB's trending list is worldwide only
+  cinemas: COUNTRY_IDS,
+  popular: COUNTRY_IDS
 };
+const MOVIE_PLATFORMS = ["trending", "cinemas", "popular"];
 
 const cache = new Map();
 
@@ -297,8 +303,113 @@ async function deezerChart(region) {
   return { unit: "", scope: scope, items: items };
 }
 
+
+// Movies, from TMDB (themoviedb.org). Needs TMDB_API_KEY. Three lists: trending this week (worldwide), in cinemas now, and popular.
+// A country list uses TMDB's release data for that country. If TMDB has too little for a country, the worldwide list is shown and marked as a fallback.
+async function tmdbGet(pathAndQuery) {
+  if (!TMDB_KEY) throw new Error("TMDB_API_KEY is not set");
+  const bearer = TMDB_KEY.length > 60; // the long read-access token is a JWT; the v3 key is 32 characters
+  const url = "https://api.themoviedb.org/3" + pathAndQuery + (bearer ? "" : (pathAndQuery.includes("?") ? "&" : "?") + "api_key=" + encodeURIComponent(TMDB_KEY));
+  const res = await fetch(url, { headers: bearer ? { Authorization: "Bearer " + TMDB_KEY, accept: "application/json" } : { accept: "application/json" } });
+  if (!res.ok) throw new Error("TMDB responded " + res.status);
+  return res.json();
+}
+
+let tmdbGenres = null; // { id: name }, loaded once a day
+let tmdbGenresAt = 0;
+async function movieGenres() {
+  if (tmdbGenres && Date.now() - tmdbGenresAt < 24 * 3600 * 1000) return tmdbGenres;
+  try {
+    const json = await tmdbGet("/genre/movie/list?language=en-US");
+    const map = {};
+    for (const g of json.genres || []) map[g.id] = g.name;
+    tmdbGenres = map;
+    tmdbGenresAt = Date.now();
+  } catch (e) {
+    console.error("TMDB genres:", e.message);
+    tmdbGenres = tmdbGenres || {};
+  }
+  return tmdbGenres;
+}
+
+function isoDay(offsetDays) {
+  return new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
+}
+
+// TMDB returns 20 per page, so three pages cover the top 50.
+async function tmdbPages(basePath) {
+  let all = [];
+  for (let page = 1; page <= 3; page++) {
+    const json = await tmdbGet(basePath + (basePath.includes("?") ? "&" : "?") + "page=" + page);
+    all = all.concat(json.results || []);
+    if (page >= (json.total_pages || 1)) break;
+  }
+  return all;
+}
+
+function movieListPath(kind, regionCode) {
+  const reg = regionCode ? "&region=" + regionCode : "";
+  if (kind === "trending") return "/trending/movie/week?language=en-US";
+  if (kind === "popular") return "/movie/popular?language=en-US" + reg;
+  // In cinemas: films with a cinema release in the last 45 days, most popular first.
+  return "/discover/movie?language=en-US&sort_by=popularity.desc&with_release_type=2|3" +
+    "&release_date.gte=" + isoDay(-45) + "&release_date.lte=" + isoDay(0) + reg;
+}
+
+async function movieChart(kind, region) {
+  let scope = "worldwide";
+  let results = [];
+  if (region !== "gl") {
+    try {
+      results = await tmdbPages(movieListPath(kind, COUNTRIES[region].yt));
+      if (results.length >= 10) scope = "country"; else results = [];
+    } catch (e) {
+      console.error("TMDB " + kind + " " + region + ":", e.message);
+      results = [];
+    }
+  }
+  if (!results.length) results = await tmdbPages(movieListPath(kind, null));
+  const genres = await movieGenres();
+
+  const items = results.filter(function (m) { return m && m.id && m.title; }).slice(0, CHART_SIZE).map(function (m, i) {
+    const year = (m.release_date || "").slice(0, 4);
+    const names = (m.genre_ids || []).slice(0, 2).map(function (id) { return genres[id]; }).filter(Boolean);
+    return {
+      id: String(m.id),
+      rank: i + 1,
+      title: m.title,
+      artist: [year, names.join(", ")].filter(Boolean).join(" · "),
+      value: null,
+      valueText: m.vote_count >= 20 && m.vote_average ? m.vote_average.toFixed(1) : null, // brand-new films have too few votes to score
+      cover: m.poster_path ? "https://image.tmdb.org/t/p/" + (i === 0 ? "w342" : "w185") + m.poster_path : null,
+      url: "https://www.themoviedb.org/movie/" + m.id,
+      trailer: true // the trailer is looked up when someone presses play (see /api/trailer/<id>)
+    };
+  });
+  if (!items.length) throw new Error("TMDB returned no films");
+  return { unit: "TMDB score", scope: scope, items: items };
+}
+
+const trailerCache = new Map(); // film id -> { at, embed }
+async function movieTrailer(id) {
+  const hit = trailerCache.get(id);
+  if (hit && Date.now() - hit.at < 24 * 3600 * 1000) return hit.embed;
+  const json = await tmdbGet("/movie/" + id + "/videos?language=en-US&include_video_language=en,null");
+  const vids = (json.results || []).filter(function (v) { return v.site === "YouTube" && v.key; });
+  const rank = function (v) { return (v.type === "Trailer" ? 0 : v.type === "Teaser" ? 2 : 4) + (v.official ? 0 : 1); };
+  vids.sort(function (a, b) { return rank(a) - rank(b); });
+  const embed = vids.length ? vids[0].key : null;
+  trailerCache.set(id, { at: Date.now(), embed: embed });
+  return embed;
+}
+
 // Spotify and SoundCloud have no open chart feed for new developers (see README), so they are not listed here.
-const FETCHERS = { youtube: youtubeChart, apple: appleChart, deezer: deezerChart };
+const FETCHERS = {
+  youtube: youtubeChart, apple: appleChart, deezer: deezerChart,
+  trending: function (region) { return movieChart("trending", region); },
+  cinemas: function (region) { return movieChart("cinemas", region); },
+  popular: function (region) { return movieChart("popular", region); }
+};
 
 async function getChart(platform, region, force) {
   const key = platform + ":" + region;
@@ -366,8 +477,19 @@ function serveStatic(pathname, res) {
 const server = http.createServer(async function (req, res) {
   const url = new URL(req.url, "http://localhost");
   const m = url.pathname.match(/^\/api\/charts\/([a-z]+)$/);
+  const tr = url.pathname.match(/^\/api\/trailer\/(\d+)$/);
 
   if (url.pathname === "/health") return sendJson(res, 200, { ok: true });
+
+  if (tr) {
+    if (!TMDB_KEY) return sendJson(res, 503, { error: "missing_api_key" });
+    try {
+      return sendJson(res, 200, { embed: await movieTrailer(tr[1]) });
+    } catch (err) {
+      console.error("trailer", tr[1], err.message);
+      return sendJson(res, 502, { error: "upstream_failed" });
+    }
+  }
 
   const pv = url.pathname.match(/^\/api\/preview\/deezer\/(\d+)$/);
   if (pv) {
@@ -391,6 +513,7 @@ const server = http.createServer(async function (req, res) {
   if (!FETCHERS[platform]) return sendJson(res, 501, { error: "not_connected", platform: platform });
   if (!REGIONS_BY_PLATFORM[platform].includes(region)) return sendJson(res, 400, { error: "unknown_region", region: region });
   if (platform === "youtube" && !YOUTUBE_API_KEY) return sendJson(res, 503, { error: "missing_api_key" });
+  if (MOVIE_PLATFORMS.includes(platform) && !TMDB_KEY) return sendJson(res, 503, { error: "missing_api_key" });
 
   try {
     sendJson(res, 200, await getChart(platform, region));
@@ -405,6 +528,7 @@ async function refreshAll() {
   if (!historyLoaded) await loadHistory();
   for (const platform of Object.keys(FETCHERS)) {
     if (platform === "youtube" && !YOUTUBE_API_KEY) continue;
+    if (MOVIE_PLATFORMS.includes(platform) && !TMDB_KEY) continue;
     for (const region of REGIONS_BY_PLATFORM[platform]) {
       try {
         await getChart(platform, region, true);
