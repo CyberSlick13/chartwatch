@@ -1,7 +1,7 @@
 {
   "name": "Chartwatch",
   "short_name": "Chartwatch",
-  "description": "Top music charts from YouTube, Apple Music and Deezer.",
+  "description": "Top music charts and trending films, with previews.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

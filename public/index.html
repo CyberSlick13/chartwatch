@@ -36,6 +36,9 @@
   --yt: #e5342b;
   --am: #f2476a;
   --dz: #9b5cf6;
+  --mv1: #d9501f;
+  --mv2: #1c9a8a;
+  --mv3: #3d7de8;
   --plat: var(--yt);
   --plat-fill: color-mix(in srgb, var(--plat) 80%, #000);
   --font-display: "Unbounded", "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
@@ -84,6 +87,12 @@ h1 {
 }
 
 .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.modes { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; flex: none; }
+.modes button { border: 0; border-radius: 999px; padding: 7px 16px; font-weight: 600; background: transparent; }
+.modes button[aria-selected="true"] { background: var(--fg); color: var(--bg); }
+.tabs { flex: 1 1 100%; order: 3; }
+.credit { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.credit img { height: 14px; width: auto; display: block; }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 button {
   font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line);
@@ -137,6 +146,8 @@ img.cover { object-fit: cover; display: block; }
 .artist { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metric { text-align: right; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .metric b { display: block; color: var(--fg); font-weight: 600; font-size: 14px; }
+li.row.movie .cover { height: 78px; }
+li.row.movie.feature .cover { height: 234px; }
 li.row.is-playing { background: color-mix(in srgb, var(--plat) 9%, transparent); }
 
 .act { display: flex; justify-content: center; align-items: center; }
@@ -183,6 +194,7 @@ li.row.feature button.play { width: 44px; height: 44px; }
     column-gap: 14px; padding: 16px 14px;
   }
   li.row.feature .cover { width: 104px; height: 104px; }
+  li.row.movie.feature .cover { height: 156px; }
   li.row.feature .rank .num { font-size: 1.7rem; }
   li.row.feature .title { font-size: 1.1rem; }
   li.row.feature .foot { margin-top: 10px; }
@@ -190,6 +202,7 @@ li.row.feature button.play { width: 44px; height: 44px; }
 @media (max-width: 460px) {
   li.row { grid-template-columns: 2rem 44px minmax(0, 1fr) 34px auto; gap: 8px; padding: 10px 12px; }
   .cover { width: 44px; height: 44px; }
+  li.row.movie .cover { height: 66px; }
   .tabs { gap: 6px; }
   .tabs button { padding: 9px 12px; gap: 6px; }
   .metric { white-space: normal; max-width: 3.6rem; }
@@ -241,13 +254,17 @@ html.splash-on [data-reveal] { opacity: 0; transform: translateY(34px) scale(.98
   <header class="top" data-reveal style="--i:0">
     <div>
       <h1><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="16" width="7" height="13" rx="3.5" fill="currentColor"/><rect x="12.5" y="4" width="7" height="25" rx="3.5" fill="currentColor"/><rect x="22" y="10" width="7" height="19" rx="3.5" fill="currentColor"/></svg>Chartwatch</h1>
-      <p class="lede">Top tracks from YouTube, Apple Music and Deezer, with 30-second previews.</p>
+      <p class="lede" id="lede">Top tracks from YouTube, Apple Music and Deezer, with 30-second previews.</p>
     </div>
     <span class="sample" id="sample-pill">Sample data</span>
   </header>
 
   <div class="controls" data-reveal style="--i:1">
-    <div class="tabs" role="tablist" aria-label="Platform" id="tabs"></div>
+    <div class="modes" role="tablist" aria-label="Music or movies" id="modes">
+      <button type="button" role="tab" data-mode="music">Music</button>
+      <button type="button" role="tab" data-mode="movies">Movies</button>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Chart" id="tabs"></div>
     <select id="region-select" aria-label="Region"></select>
   </div>
 
@@ -262,6 +279,10 @@ html.splash-on [data-reveal] { opacity: 0; transform: translateY(34px) scale(.98
   </section>
 
   <p class="foot-note" data-reveal style="--i:3">Charts refresh from each platform about once an hour. Spotify and SoundCloud do not offer open chart data to new developers, so they are not listed here. Their official charts: <a href="https://charts.spotify.com/" target="_blank" rel="noopener">Spotify</a> and <a href="https://soundcloud.com/charts/top" target="_blank" rel="noopener">SoundCloud</a>. Deezer is a separate service. If a chart cannot load, the page may show made-up sample data with a tag at the top.</p>
+  <div class="foot-note credit" id="tmdb-credit" hidden data-reveal style="--i:4">
+    <img src="/logos/tmdb.svg" alt="TMDB" onerror="this.remove()">
+    <span>Film data and posters come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+  </div>
 </div>
 
 <script>
@@ -295,13 +316,18 @@ const PLATFORMS = {
   apple:   { name: "Apple Music", color: "var(--am)", unit: "",      link: "https://music.apple.com/",
              logo: { light: "/logos/apple-music.svg", dark: "/logos/apple-music.svg", ratio: 1, h: 28, textName: true } },
   deezer:  { name: "Deezer",      color: "var(--dz)", unit: "",      link: "https://www.deezer.com/en/channels/charts", worldwide: true,
-             logo: { light: "/logos/deezer.png", dark: "/logos/deezer.png", ratio: 3.614, h: 24, chipOnDark: true } }
+             logo: { light: "/logos/deezer.png", dark: "/logos/deezer.png", ratio: 3.614, h: 24, chipOnDark: true } },
+  // Movies, from TMDB. These have no logo of their own, so a coloured dot and the list name are shown.
+  trending: { name: "Trending this week", group: "movies", color: "var(--mv1)", unit: "TMDB score", link: "https://www.themoviedb.org/movie", linkText: "Open on TMDB", onlyWorldwide: true },
+  cinemas:  { name: "In cinemas",         group: "movies", color: "var(--mv2)", unit: "TMDB score", link: "https://www.themoviedb.org/movie/now-playing", linkText: "Open on TMDB" },
+  popular:  { name: "Popular",            group: "movies", color: "var(--mv3)", unit: "TMDB score", link: "https://www.themoviedb.org/movie", linkText: "Open on TMDB" }
 };
+Object.keys(PLATFORMS).forEach(function (k) { if (!PLATFORMS[k].group) PLATFORMS[k].group = "music"; });
 /* Keep these in step with COUNTRIES in server.js. */
 const COUNTRIES = [["ng", "Nigeria"], ["gh", "Ghana"], ["za", "South Africa"], ["ke", "Kenya"], ["gb", "United Kingdom"], ["us", "United States"]];
 const FIRST_PAGE = 10;
 
-function regionsFor(p) { return p.worldwide ? COUNTRIES.concat([["gl", "Worldwide"]]) : COUNTRIES; }
+function regionsFor(p) { return p.onlyWorldwide ? [["gl", "Worldwide"]] : p.worldwide ? COUNTRIES.concat([["gl", "Worldwide"]]) : COUNTRIES; }
 function regionName(p, id) {
   const hit = regionsFor(p).find(function (r) { return r[0] === id; });
   return hit ? hit[1] : id;
@@ -347,10 +373,10 @@ function moveHtml(r) {
 }
 
 /* ---- State ---- */
-const state = { platform: "youtube", region: "ng", showAll: false };
+const state = { platform: "youtube", region: "ng", showAll: false, lastIn: { music: "youtube", movies: "trending" } };
 try {
   const h = location.hash.slice(1);
-  if (PLATFORMS[h]) state.platform = h;
+  if (PLATFORMS[h]) { state.platform = h; state.lastIn[PLATFORMS[h].group] = h; }
 } catch (e) {}
 try {
   const saved = localStorage.getItem("chartwatch-region");
@@ -371,15 +397,26 @@ Object.keys(PLATFORMS).forEach(function (key) {
   b.id = "tab-" + key;
   b.setAttribute("role", "tab");
   b.dataset.key = key;
+  b.dataset.group = PLATFORMS[key].group;
   b.innerHTML = '<span class="dot" style="background:' + PLATFORMS[key].color + '"></span>' + PLATFORMS[key].name;
   b.addEventListener("click", function () {
     state.platform = key;
+    state.lastIn[PLATFORMS[key].group] = key;
     state.showAll = false;
     animateNext = true;
     render();
     try { history.replaceState(null, "", "#" + key); } catch (e) {}
   });
   tabsEl.appendChild(b);
+});
+document.querySelectorAll("#modes button").forEach(function (b) {
+  b.addEventListener("click", function () {
+    state.platform = state.lastIn[b.dataset.mode];
+    state.showAll = false;
+    animateNext = true;
+    render();
+    try { history.replaceState(null, "", "#" + state.platform); } catch (e) {}
+  });
 });
 regionSelect.addEventListener("change", function () {
   state.region = regionSelect.value;
@@ -419,6 +456,26 @@ function stopPlayback() {
 audio.addEventListener("ended", stopPlayback);
 audio.addEventListener("error", function () { if (nowPlaying && nowPlaying.kind === "audio") stopPlayback(); });
 
+/* Opens YouTube's embedded player under a row, told to play only a 30-second slice. */
+function mountEmbed(li, btn, r, id, start, state0) {
+  const box = document.createElement("div");
+  box.className = "embed";
+  const frame = document.createElement("iframe");
+  frame.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(id) +
+    "?autoplay=1&rel=0&playsinline=1&iv_load_policy=3&start=" + start + "&end=" + (start + 30);
+  frame.title = "Trailer preview of " + r.title;
+  frame.allow = "autoplay; encrypted-media; picture-in-picture";
+  frame.setAttribute("allowfullscreen", "");
+  const note = document.createElement("p");
+  note.textContent = "A 30-second slice of the trailer. Use the title link for the full film page.";
+  box.appendChild(frame);
+  box.appendChild(note);
+  li.appendChild(box);
+  state0.kind = "video";
+  state0.embed = box;
+  state0.timer = setTimeout(stopPlayback, 31000);
+}
+
 function togglePreview(li, btn, r) {
   if (nowPlaying && nowPlaying.btn === btn) { stopPlayback(); return; }
   stopPlayback();
@@ -427,6 +484,23 @@ function togglePreview(li, btn, r) {
     const p = audio.play();
     if (p && p.catch) p.catch(function () { stopPlayback(); });
     nowPlaying = { btn: btn, li: li, kind: "audio" };
+  } else if (r.trailer && !r.embed) {
+    // A film trailer: ask the server for the YouTube id first, then open the embedded player.
+    const mine = { btn: btn, li: li, kind: "pending" };
+    nowPlaying = mine;
+    fetch("/api/trailer/" + encodeURIComponent(r.id)).then(function (res) { return res.ok ? res.json() : null; })
+      .catch(function () { return null; })
+      .then(function (j) {
+        if (nowPlaying !== mine) return; // stopped or switched while looking up
+        if (j && j.embed) { mountEmbed(li, btn, r, j.embed, 12, mine); return; }
+        const note = document.createElement("div");
+        note.className = "embed";
+        note.innerHTML = "<p></p>";
+        note.firstChild.textContent = j ? "No trailer is listed for this film yet." : "The trailer could not be loaded right now.";
+        li.appendChild(note);
+        mine.embed = note;
+        mine.timer = setTimeout(stopPlayback, 4000);
+      });
   } else if (r.embed) {
     const box = document.createElement("div");
     box.className = "embed";
@@ -498,7 +572,7 @@ function safeUrl(u) { return encodeURI(u).replace(/"/g, "%22"); }
 function rowEl(r, p, data, i, enter) {
   const feature = r.rank === 1;
   const li = document.createElement("li");
-  li.className = "row" + (feature ? " feature" : "") + (r.rank <= 3 ? " top3" : "") + (enter ? " enter" : "");
+  li.className = "row" + (p.group === "movies" ? " movie" : "") + (feature ? " feature" : "") + (r.rank <= 3 ? " top3" : "") + (enter ? " enter" : "");
   li.style.setProperty("--i", String(Math.min(i, 10)));
 
   const rank = '<div class="rank"><span class="num">' + r.rank + '</span>' + moveHtml(r) + '</div>';
@@ -506,7 +580,9 @@ function rowEl(r, p, data, i, enter) {
     ? '<img class="cover" alt="" ' + (feature ? "" : 'loading="lazy" ') + 'src="' + safeUrl(r.cover) + '">'
     : '<div class="cover" style="' + coverStyle(r.id) + '" role="img" aria-label="Sample cover art"></div>';
   const info = '<div class="info"><div class="title"></div><div class="artist"></div></div>';
-  const metric = r.value == null
+  const metric = r.valueText
+    ? '<div class="metric"><b>' + String(r.valueText).replace(/[^0-9.]/g, "") + '</b>' + (data.unit || p.unit) + '</div>'
+    : r.value == null
     ? '<div class="metric"></div>'
     : '<div class="metric"><b>' + fmt(r.value) + '</b>' + (data.unit || p.unit) + '</div>';
 
@@ -530,11 +606,11 @@ function rowEl(r, p, data, i, enter) {
   }
   li.querySelector(".artist").textContent = r.artist;
 
-  if (r.preview || r.embed) {
+  if (r.preview || r.embed || r.trailer) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "play";
-    btn.setAttribute("aria-label", "Preview " + r.title);
+    btn.setAttribute("aria-label", (r.trailer ? "Trailer for " : "Preview ") + r.title);
     setPlaying(btn, false);
     btn.addEventListener("click", function () { togglePreview(li, btn, r); });
     li.querySelector(".act").appendChild(btn);
@@ -551,9 +627,11 @@ function paint() {
   const items = data.items;
   const shown = state.showAll ? items : items.slice(0, FIRST_PAGE);
   const heading = "Top " + (shown.length || FIRST_PAGE);
-  document.getElementById("panel-title").innerHTML = p.logo ? logoHtml(p) + "<span>" + (p.logo.textName ? p.name + " " : "") + heading + "</span>"
+  const moviesMode = p.group === "movies";
+  document.getElementById("panel-title").innerHTML = moviesMode ? '<span class="dot" style="background:' + p.color + '"></span><span></span>' : p.logo ? logoHtml(p) + "<span>" + (p.logo.textName ? p.name + " " : "") + heading + "</span>"
     : '<span class="dot" style="background:' + p.color + '"></span>' + p.name + " " + heading;
 
+  if (moviesMode) document.getElementById("panel-title").lastChild.textContent = p.name + " · " + heading.toLowerCase();
   const rows = shown.map(function (r, i) { return rowEl(r, p, data, i, enter); });
   if (!rows.length) {
     const li = document.createElement("li");
@@ -574,27 +652,39 @@ async function render() {
   document.documentElement.style.setProperty("--plat", p.color);
   tabsEl.querySelectorAll("button").forEach(function (b) {
     b.setAttribute("aria-selected", b.dataset.key === state.platform ? "true" : "false");
+    b.hidden = b.dataset.group !== p.group;
   });
+  document.querySelectorAll("#modes button").forEach(function (b) {
+    b.setAttribute("aria-selected", b.dataset.mode === p.group ? "true" : "false");
+  });
+  document.getElementById("tmdb-credit").hidden = p.group !== "movies";
+  document.getElementById("lede").textContent = p.group === "movies"
+    ? "Trending and popular films from TMDB, with trailer previews."
+    : "Top tracks from YouTube, Apple Music and Deezer, with 30-second previews.";
   const regions = regionsFor(p);
-  if (!regions.some(function (r) { return r[0] === state.region; })) state.region = "ng";
+  // A list that only exists worldwide uses "Worldwide" without losing the country picked for the others.
+  const region = regions.some(function (r) { return r[0] === state.region; }) ? state.region : regions[0][0];
   regionSelect.replaceChildren.apply(regionSelect, regions.map(function (r) {
     const o = document.createElement("option");
     o.value = r[0];
     o.textContent = r[1];
     return o;
   }));
-  regionSelect.value = state.region;
-  document.getElementById("panel-link").href = p.link;
+  regionSelect.value = region;
+  regionSelect.disabled = regions.length === 1;
+  const link = document.getElementById("panel-link");
+  link.href = p.link;
+  link.textContent = p.linkText || "Open the official chart";
 
-  const data = await loadChart(state.platform, state.region);
+  const data = await loadChart(state.platform, region);
   if (token !== renderToken) return;
   lastLoad = Date.now();
   lastData = data;
   const live = data.source === "live";
   document.getElementById("sample-pill").hidden = live;
-  const fellBack = live && state.platform === "deezer" && state.region !== "gl" && data.scope !== "country";
+  const fellBack = live && data.scope === "worldwide" && region !== "gl";
   meta = {
-    label: fellBack ? "Worldwide (" + regionName(p, state.region) + " chart not found)" : regionName(p, state.region),
+    label: fellBack ? "Worldwide (" + regionName(p, region) + " chart not found)" : regionName(p, region),
     live: live,
     updated: data.updated,
     since: data.since
