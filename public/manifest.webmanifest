@@ -1,7 +1,7 @@
 {
   "name": "Chartwatch",
   "short_name": "Chartwatch",
-  "description": "Top music charts and trending films, with previews.",
+  "description": "Top music charts, trending films and games, with previews.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

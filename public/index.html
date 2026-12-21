@@ -39,6 +39,12 @@
   --mv1: #d9501f;
   --mv2: #1c9a8a;
   --mv3: #3d7de8;
+  --gm0: #7b61ff;
+  --gm1: #b8650b;
+  --gm2: #2f6fd6;
+  --gm3: #2e9e3a;
+  --gm4: #d6322f;
+  --gm5: #8a4fd6;
   --plat: var(--yt);
   --plat-fill: color-mix(in srgb, var(--plat) 80%, #000);
   --font-display: "Unbounded", "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
@@ -217,6 +223,21 @@ li.row.feature button.play { width: 44px; height: 44px; }
   @keyframes rowin { from { opacity: 0; transform: translateY(8px); } }
 }
 
+/* ---- Games: RAWG gives wide images, so rows use small landscape covers and the #1 game a banner. ---- */
+li.row.game { grid-template-columns: 2.8rem 96px minmax(0, 1fr) auto; }
+li.row.game .cover { width: 96px; height: 54px; }
+li.row.game .act { display: none; }
+li.row.game.feature { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "cover cover" "rank info" "foot foot"; column-gap: 16px; row-gap: 10px; padding: 18px 20px 20px; }
+li.row.game.feature .cover { width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: 300px; border-radius: 14px; }
+li.row.game.feature .rank { align-self: start; }
+li.row.game.feature .foot { margin-top: 0; }
+@media (max-width: 460px) {
+  li.row.game { grid-template-columns: 2rem 76px minmax(0, 1fr) auto; }
+  li.row.game .cover { width: 76px; height: 43px; }
+  li.row.game.feature { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "cover cover" "rank info" "foot foot"; padding: 14px; }
+  li.row.game.feature .cover { width: 100%; height: auto; }
+}
+
 /* ---- Opening splash: the logo bars rise like an equalizer, the wordmark blurs in, then the page slides up. ---- */
 :root { --ios: cubic-bezier(.32, .72, 0, 1); --ios-out: cubic-bezier(.22, 1, .36, 1); }
 html.splash-on { overflow: hidden; }
@@ -263,6 +284,7 @@ html.splash-on [data-reveal] { opacity: 0; transform: translateY(34px) scale(.98
     <div class="modes" role="tablist" aria-label="Music or movies" id="modes">
       <button type="button" role="tab" data-mode="music">Music</button>
       <button type="button" role="tab" data-mode="movies">Movies</button>
+      <button type="button" role="tab" data-mode="games">Games</button>
     </div>
     <div class="tabs" role="tablist" aria-label="Chart" id="tabs"></div>
     <select id="region-select" aria-label="Region"></select>
@@ -279,6 +301,9 @@ html.splash-on [data-reveal] { opacity: 0; transform: translateY(34px) scale(.98
   </section>
 
   <p class="foot-note" data-reveal style="--i:3">Charts refresh from each platform about once an hour. Spotify and SoundCloud do not offer open chart data to new developers, so they are not listed here. Their official charts: <a href="https://charts.spotify.com/" target="_blank" rel="noopener">Spotify</a> and <a href="https://soundcloud.com/charts/top" target="_blank" rel="noopener">SoundCloud</a>. Deezer is a separate service. If a chart cannot load, the page may show made-up sample data with a tag at the top.</p>
+  <div class="foot-note credit" id="rawg-credit" hidden data-reveal style="--i:4">
+    <span>Game data and images come from <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a>. Rankings use release dates and how many people added a game to their lists. Dates can change.</span>
+  </div>
   <div class="foot-note credit" id="tmdb-credit" hidden data-reveal style="--i:4">
     <img src="/logos/tmdb.svg" alt="TMDB" width="108" height="14" onerror="this.remove()">
     <span>Film data and posters come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
@@ -322,12 +347,18 @@ const PLATFORMS = {
   cinemas:  { name: "In cinemas",         group: "movies", color: "var(--mv2)", unit: "TMDB score", link: "https://www.themoviedb.org/movie/now-playing", linkText: "Open on TMDB", onlyWorldwide: true },
   popular:  { name: "Popular",            group: "movies", color: "var(--mv3)", unit: "TMDB score", link: "https://www.themoviedb.org/movie", linkText: "Open on TMDB", onlyWorldwide: true }
 };
+// Games, from RAWG. One tab per platform family; the list picker chooses what is ranked.
+const GAME_LISTS = [["trending", "Trending now"], ["anticipated", "Most anticipated"], ["soon", "Coming soon"], ["new", "New releases"]];
+[["gall", "All platforms", "--gm0"], ["gpc", "PC", "--gm1"], ["gps", "PlayStation", "--gm2"], ["gxbox", "Xbox", "--gm3"], ["gswitch", "Switch", "--gm4"], ["gmobile", "Mobile", "--gm5"]]
+  .forEach(function (g) {
+    PLATFORMS[g[0]] = { name: g[1], group: "games", color: "var(" + g[2] + ")", unit: "", link: "https://rawg.io/games/browse", linkText: "Open on RAWG", lists: GAME_LISTS };
+  });
 Object.keys(PLATFORMS).forEach(function (k) { if (!PLATFORMS[k].group) PLATFORMS[k].group = "music"; });
 /* Keep these in step with COUNTRIES in server.js. */
 const COUNTRIES = [["ng", "Nigeria"], ["gh", "Ghana"], ["za", "South Africa"], ["ke", "Kenya"], ["gb", "United Kingdom"], ["us", "United States"]];
 const FIRST_PAGE = 10;
 
-function regionsFor(p) { return p.onlyWorldwide ? [["gl", "Worldwide"]] : p.worldwide ? COUNTRIES.concat([["gl", "Worldwide"]]) : COUNTRIES; }
+function regionsFor(p) { return p.lists ? p.lists : p.onlyWorldwide ? [["gl", "Worldwide"]] : p.worldwide ? COUNTRIES.concat([["gl", "Worldwide"]]) : COUNTRIES; }
 function regionName(p, id) {
   const hit = regionsFor(p).find(function (r) { return r[0] === id; });
   return hit ? hit[1] : id;
@@ -373,10 +404,14 @@ function moveHtml(r) {
 }
 
 /* ---- State ---- */
-const state = { platform: "youtube", region: "ng", showAll: false, lastIn: { music: "youtube", movies: "trending" } };
+const state = { platform: "youtube", region: "ng", showAll: false, lastIn: { music: "youtube", movies: "trending", games: "gall" }, gameList: "trending" };
 try {
   const h = location.hash.slice(1);
   if (PLATFORMS[h]) { state.platform = h; state.lastIn[PLATFORMS[h].group] = h; }
+} catch (e) {}
+try {
+  const gl = localStorage.getItem("chartwatch-gamelist");
+  if (gl && GAME_LISTS.some(function (l) { return l[0] === gl; })) state.gameList = gl;
 } catch (e) {}
 try {
   const saved = localStorage.getItem("chartwatch-region");
@@ -419,10 +454,15 @@ document.querySelectorAll("#modes button").forEach(function (b) {
   });
 });
 regionSelect.addEventListener("change", function () {
-  state.region = regionSelect.value;
   state.showAll = false;
   animateNext = true;
-  try { localStorage.setItem("chartwatch-region", state.region); } catch (e) {}
+  if (PLATFORMS[state.platform].group === "games") {
+    state.gameList = regionSelect.value;
+    try { localStorage.setItem("chartwatch-gamelist", state.gameList); } catch (e) {}
+  } else {
+    state.region = regionSelect.value;
+    try { localStorage.setItem("chartwatch-region", state.region); } catch (e) {}
+  }
   render();
 });
 moreBtn.addEventListener("click", function () {
@@ -572,7 +612,7 @@ function safeUrl(u) { return encodeURI(u).replace(/"/g, "%22"); }
 function rowEl(r, p, data, i, enter) {
   const feature = r.rank === 1;
   const li = document.createElement("li");
-  li.className = "row" + (p.group === "movies" ? " movie" : "") + (feature ? " feature" : "") + (r.rank <= 3 ? " top3" : "") + (enter ? " enter" : "");
+  li.className = "row" + (p.group === "movies" ? " movie" : p.group === "games" ? " game" : "") + (feature ? " feature" : "") + (r.rank <= 3 ? " top3" : "") + (enter ? " enter" : "");
   li.style.setProperty("--i", String(Math.min(i, 10)));
 
   const rank = '<div class="rank"><span class="num">' + r.rank + '</span>' + moveHtml(r) + '</div>';
@@ -580,8 +620,12 @@ function rowEl(r, p, data, i, enter) {
     ? '<img class="cover" alt="" ' + (feature ? "" : 'loading="lazy" ') + 'src="' + safeUrl(r.cover) + '">'
     : '<div class="cover" style="' + coverStyle(r.id) + '" role="img" aria-label="Sample cover art"></div>';
   const info = '<div class="info"><div class="title"></div><div class="artist"></div></div>';
-  const metric = r.valueText
-    ? '<div class="metric"><b>' + String(r.valueText).replace(/[^0-9.]/g, "") + '</b>' + (data.unit || p.unit) + '</div>'
+  const unitText = data.unit || p.unit;
+  const daysLeft = unitText === "days to go" ? String(r.valueText) : null;
+  const metric = daysLeft === "0"
+    ? '<div class="metric"><b>Today</b>release</div>'
+    : r.valueText
+    ? '<div class="metric"><b>' + String(r.valueText).replace(/[^0-9.]/g, "") + '</b>' + (daysLeft === "1" ? "day to go" : unitText) + '</div>'
     : r.value == null
     ? '<div class="metric"></div>'
     : '<div class="metric"><b>' + fmt(r.value) + '</b>' + (data.unit || p.unit) + '</div>';
@@ -595,6 +639,12 @@ function rowEl(r, p, data, i, enter) {
     li.innerHTML = rank + cover + info + '<div class="act"></div>' + metric;
   }
 
+  if (r.coverFallback) {
+    // If the small copy of an image can't be loaded, use the original.
+    li.querySelectorAll("img.cover, img.glow").forEach(function (img) {
+      img.addEventListener("error", function () { if (img.src !== r.coverFallback) img.src = r.coverFallback; }, { once: true });
+    });
+  }
   const titleEl = li.querySelector(".title");
   if (r.url) {
     const a = document.createElement("a");
@@ -627,11 +677,11 @@ function paint() {
   const items = data.items;
   const shown = state.showAll ? items : items.slice(0, FIRST_PAGE);
   const heading = "Top " + (shown.length || FIRST_PAGE);
-  const moviesMode = p.group === "movies";
+  const moviesMode = p.group !== "music";
   document.getElementById("panel-title").innerHTML = moviesMode ? '<span class="dot" style="background:' + p.color + '"></span><span></span>' : p.logo ? logoHtml(p) + "<span>" + (p.logo.textName ? p.name + " " : "") + heading + "</span>"
     : '<span class="dot" style="background:' + p.color + '"></span>' + p.name + " " + heading;
 
-  if (moviesMode) document.getElementById("panel-title").lastChild.textContent = p.name + " · " + heading.toLowerCase();
+  if (moviesMode) document.getElementById("panel-title").lastChild.textContent = p.group === "games" ? p.name + " · " + regionName(p, state.gameList).toLowerCase() : p.name + " · " + heading.toLowerCase();
   const rows = shown.map(function (r, i) { return rowEl(r, p, data, i, enter); });
   if (!rows.length) {
     const li = document.createElement("li");
@@ -658,12 +708,17 @@ async function render() {
     b.setAttribute("aria-selected", b.dataset.mode === p.group ? "true" : "false");
   });
   document.getElementById("tmdb-credit").hidden = p.group !== "movies";
+  document.getElementById("rawg-credit").hidden = p.group !== "games";
   document.getElementById("lede").textContent = p.group === "movies"
     ? "Trending and popular films from TMDB, with trailer previews."
+    : p.group === "games"
+    ? "Trending, upcoming and new games by platform, with release dates."
     : "Top tracks from YouTube, Apple Music and Deezer, with 30-second previews.";
   const regions = regionsFor(p);
   // A list that only exists worldwide uses "Worldwide" without losing the country picked for the others.
-  const region = regions.some(function (r) { return r[0] === state.region; }) ? state.region : regions[0][0];
+  const wanted = p.group === "games" ? state.gameList : state.region;
+  const region = regions.some(function (r) { return r[0] === wanted; }) ? wanted : regions[0][0];
+  regionSelect.setAttribute("aria-label", p.group === "games" ? "List" : "Region");
   regionSelect.replaceChildren.apply(regionSelect, regions.map(function (r) {
     const o = document.createElement("option");
     o.value = r[0];
@@ -684,7 +739,7 @@ async function render() {
   document.getElementById("sample-pill").hidden = live;
   const fellBack = live && data.scope === "worldwide" && region !== "gl";
   meta = {
-    label: fellBack ? "Worldwide (" + regionName(p, region) + " chart not found)" : regionName(p, region),
+    label: p.group === "games" ? "Worldwide" : fellBack ? "Worldwide (" + regionName(p, region) + " chart not found)" : regionName(p, region),
     live: live,
     updated: data.updated,
     since: data.since
