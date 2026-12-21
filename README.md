@@ -8,6 +8,12 @@ A Music / Movies switch at the top opens three film lists from TMDB: Trending th
 
 Setup: create a free account at themoviedb.org, request an API key under Settings, API, and add it as `TMDB_API_KEY` (on Render: Environment tab, Add Environment Variable). Without it the Music section works as before and the Movies lists show sample-data notices. TMDB's terms require crediting TMDB with its logo and the line "This product uses the TMDB API but is not endorsed or certified by TMDB." The line is in the page footer (shown in Movies mode). TMDB's own logo file (the approved "blue short" version, unaltered) is at `public/logos/tmdb.svg` and appears beside the line. Free for non-commercial use only; if the site ever earns money, TMDB requires a commercial license.
 
+## Games
+
+A third switch, Games, shows games from RAWG (rawg.io). Tabs: All platforms, PC, PlayStation (PS5, PS4), Xbox (Series X|S, One), Switch and Mobile (Android, iOS). The list picker where the country picker normally sits chooses the ranking. RAWG has no "trending" feed, so each list is built from release dates and "added" (how many people put a game on their lists): Trending now (released in the last 120 days), Most anticipated (unreleased, next two years), Coming soon (the 40 most-added games of the next 120 days, in date order, with a days-to-go count) and New releases (last 45 days). Rows show a cover, platforms, release date and RAWG rating. There are no trailer previews, because RAWG's trailer data is patchy and I haven't tested it.
+
+Setup: create a free account at rawg.io, request an API key at rawg.io/apidocs, and add it as `RAWG_API_KEY` (on Render: Environment tab). The free plan allows 20,000 requests a month and requires a visible link back to RAWG on every page that shows its data (the Games footer has it). The server keeps each game list for 3 hours, which uses roughly 6,000 requests a month. Platform ids are in `GAME_PLATFORMS` in `server.js` (Switch 2 is not included because I don't know its RAWG id). RAWG's cover images are large, so the server asks for a 640-pixel copy, and the page falls back to the original if that copy can't be loaded.
+
 ## Run it on your computer
 
 1. Get a YouTube API key: in Google Cloud Console, create a project, enable "YouTube Data API v3", then create an API key. A standard key starts with `AIza`.

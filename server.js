@@ -31,6 +31,8 @@ const USE_REDIS = Boolean(REDIS_URL && REDIS_TOKEN);
 const HISTORY_KEY = "chartwatch:history";
 // TMDB (movies). Either the long "API Read Access Token" (starts with eyJ) or the short v3 "API Key" works.
 const TMDB_KEY = cleanSetting(process.env.TMDB_API_KEY);
+// RAWG (games): free key from rawg.io/apidocs.
+const RAWG_KEY = cleanSetting(process.env.RAWG_API_KEY);
 const CACHE_MS = 60 * 60 * 1000; // refresh each chart at most once an hour
 const KEEP_DAYS = 3; // daily snapshots kept per chart. Only the latest earlier day is used for the arrows.
 const CHART_SIZE = 50;
@@ -55,6 +57,13 @@ const REGIONS_BY_PLATFORM = {
   popular: ["gl"]
 };
 const MOVIE_PLATFORMS = ["trending", "cinemas", "popular"];
+// Games: one tab per platform family, and the four lists are offered where the country picker is.
+// RAWG platform ids: 4 PC, 187 PlayStation 5, 18 PlayStation 4, 186 Xbox Series S/X, 1 Xbox One, 7 Nintendo Switch, 3 iOS, 21 Android.
+const GAME_PLATFORMS = { gall: null, gpc: [4], gps: [187, 18], gxbox: [186, 1], gswitch: [7], gmobile: [3, 21] };
+const GAME_CACHE_MS = 3 * 60 * 60 * 1000; // game lists are kept for 3 hours, to stay far below RAWG's 20,000 free requests a month
+const isGamePlatform = function (k) { return Object.prototype.hasOwnProperty.call(GAME_PLATFORMS, k); };
+const GAME_LISTS = ["trending", "anticipated", "soon", "new"];
+Object.keys(GAME_PLATFORMS).forEach(function (k) { REGIONS_BY_PLATFORM[k] = GAME_LISTS; });
 
 const cache = new Map();
 
@@ -390,6 +399,67 @@ async function movieTrailer(id) {
   return embed;
 }
 
+
+/* ---------- Games, from RAWG (rawg.io) ---------- */
+// Needs RAWG_API_KEY. RAWG has no "trending" feed, so each list is built from release dates and "added" (how many people put a game on their lists):
+// trending = released in the last 120 days, anticipated = unreleased, by "added", soon = the 40 most-added games of the next 120 days in date order,
+// new = released in the last 45 days. A platform tab simply filters the same lists.
+const SHORT_PLATFORM = {
+  "PC": "PC", "PlayStation 5": "PS5", "PlayStation 4": "PS4", "Xbox Series S/X": "Xbox Series", "Xbox One": "Xbox One",
+  "Nintendo Switch": "Switch", "iOS": "iOS", "Android": "Android", "macOS": "Mac", "Linux": "Linux"
+};
+const DAY_MS = 86400000;
+function ymd(offsetDays) { return new Date(Date.now() + offsetDays * DAY_MS).toISOString().slice(0, 10); }
+
+async function rawgGames(params) {
+  const q = new URLSearchParams(Object.assign({ key: RAWG_KEY, page_size: "40", exclude_additions: "true" }, params));
+  const res = await fetch("https://api.rawg.io/api/games?" + q.toString());
+  if (!res.ok) throw new Error("RAWG responded " + res.status + (res.status === 401 ? " (check RAWG_API_KEY)" : ""));
+  const json = await res.json();
+  return json.results || [];
+}
+
+function gameDate(iso) {
+  return new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+async function gameChart(platformKey, list) {
+  const ids = GAME_PLATFORMS[platformKey];
+  const params = { ordering: "-added" };
+  if (ids) params.platforms = ids.join(",");
+  if (list === "trending") params.dates = ymd(-120) + "," + ymd(0);
+  else if (list === "anticipated") params.dates = ymd(1) + "," + ymd(730);
+  else if (list === "soon") params.dates = ymd(1) + "," + ymd(120);
+  else params.dates = ymd(-45) + "," + ymd(0);
+  let games = await rawgGames(params);
+  if (list === "soon") games.sort(function (a, b) { return String(a.released).localeCompare(String(b.released)); });
+  games = games.filter(function (g) { return g && g.name && g.background_image && !g.tba; }).slice(0, 40);
+
+  const upcoming = list === "anticipated" || list === "soon";
+  const today = Date.parse(ymd(0) + "T00:00:00Z");
+  const items = games.map(function (g, i) {
+    const plats = (g.platforms || []).map(function (p) { return p.platform && (SHORT_PLATFORM[p.platform.name] || p.platform.name); }).filter(Boolean);
+    const shown = plats.slice(0, 4).join(", ") + (plats.length > 4 ? " +" + (plats.length - 4) : "");
+    const genres = (g.genres || []).slice(0, 2).map(function (x) { return x.name; }).join(", ");
+    const when = g.released ? gameDate(g.released) : "";
+    let artist;
+    if (list === "trending") artist = [shown, genres].filter(Boolean).join(" · ");
+    else artist = [upcoming ? "Out " + when : "Released " + when, shown].filter(Boolean).join(" · ");
+    let valueText = null;
+    if (upcoming && g.released) valueText = String(Math.max(0, Math.round((Date.parse(g.released + "T00:00:00Z") - today) / DAY_MS)));
+    else if (g.rating && g.ratings_count >= 20) valueText = g.rating.toFixed(1);
+    // RAWG images are large. Its resize path gives a small copy; if that path ever stops working, the page falls back to the original.
+    const full = g.background_image;
+    const small = full.replace("/media/games/", "/media/resize/640/-/games/");
+    return {
+      id: String(g.id), rank: i + 1, title: g.name, artist: artist, value: null, valueText: valueText,
+      cover: small, coverFallback: full, url: g.slug ? "https://rawg.io/games/" + g.slug : null
+    };
+  });
+  if (!items.length) throw new Error("RAWG returned no games for " + platformKey + " " + list);
+  return { unit: upcoming ? "days to go" : "RAWG rating", scope: "worldwide", items: items };
+}
+
 // Spotify and SoundCloud have no open chart feed for new developers (see README), so they are not listed here.
 const FETCHERS = {
   youtube: youtubeChart, apple: appleChart, deezer: deezerChart,
@@ -397,11 +467,15 @@ const FETCHERS = {
   cinemas: function () { return movieChart("cinemas"); },
   popular: function () { return movieChart("popular"); }
 };
+Object.keys(GAME_PLATFORMS).forEach(function (k) {
+  FETCHERS[k] = function (list) { return gameChart(k, list); };
+});
 
 async function getChart(platform, region, force) {
   const key = platform + ":" + region;
   const hit = cache.get(key);
-  if (!force && hit && Date.now() - hit.at < CACHE_MS) return hit.data;
+  const ttl = isGamePlatform(platform) ? GAME_CACHE_MS : CACHE_MS;
+  if (!force && hit && Date.now() - hit.at < ttl) return hit.data;
   try {
     const data = await FETCHERS[platform](region);
     // A worldwide fallback must not be compared with a real country chart, so it gets its own history entry.
@@ -497,10 +571,11 @@ const server = http.createServer(async function (req, res) {
   const platform = m[1];
   const region = url.searchParams.get("region") || "ng";
 
-  if (!FETCHERS[platform]) return sendJson(res, 501, { error: "not_connected", platform: platform });
+  if (!Object.prototype.hasOwnProperty.call(FETCHERS, platform)) return sendJson(res, 501, { error: "not_connected", platform: platform });
   if (!REGIONS_BY_PLATFORM[platform].includes(region)) return sendJson(res, 400, { error: "unknown_region", region: region });
   if (platform === "youtube" && !YOUTUBE_API_KEY) return sendJson(res, 503, { error: "missing_api_key" });
   if (MOVIE_PLATFORMS.includes(platform) && !TMDB_KEY) return sendJson(res, 503, { error: "missing_api_key" });
+  if (isGamePlatform(platform) && !RAWG_KEY) return sendJson(res, 503, { error: "missing_api_key" });
 
   try {
     sendJson(res, 200, await getChart(platform, region));
@@ -516,9 +591,10 @@ async function refreshAll() {
   for (const platform of Object.keys(FETCHERS)) {
     if (platform === "youtube" && !YOUTUBE_API_KEY) continue;
     if (MOVIE_PLATFORMS.includes(platform) && !TMDB_KEY) continue;
+    if (isGamePlatform(platform) && !RAWG_KEY) continue;
     for (const region of REGIONS_BY_PLATFORM[platform]) {
       try {
-        await getChart(platform, region, true);
+        await getChart(platform, region, !isGamePlatform(platform)); // game lists refresh only when their 3-hour copy is old
       } catch (err) {
         console.error("refresh", platform, region, err.message);
       }

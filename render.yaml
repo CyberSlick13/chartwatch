@@ -17,3 +17,5 @@ services:
         sync: false
       - key: TMDB_API_KEY
         sync: false
+      - key: RAWG_API_KEY
+        sync: false
