@@ -131,6 +131,12 @@ select {
 :root[data-theme="dark"] .logo-light { display: none; }
 :root[data-theme="dark"] .logo-dark { display: block; }
 :root[data-theme="dark"] .logo-chip { background: #fff; padding: 5px 9px; border-radius: 9px; box-sizing: content-box; }
+/* Brandfetch supplied these in their light-on-dark version, so they sit on a dark badge on light pages and bare on dark pages. Nintendo's is black, so it keeps a white badge. */
+.logo-chip-dk, .logo-chip-wh { box-sizing: content-box; padding: 6px 11px; border-radius: 9px; }
+.logo-chip-dk { background: #17151b; }
+.logo-chip-wh { background: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo-chip-dk { background: none; padding: 0; } }
+:root[data-theme="dark"] .logo-chip-dk { background: none; padding: 0; }
 .panel-head a { color: var(--accent); font-size: 13px; font-weight: 500; text-decoration: none; }
 .panel-head a:hover { text-decoration: underline; }
 
@@ -353,6 +359,13 @@ const GAME_LISTS = [["trending", "Trending now"], ["anticipated", "Most anticipa
   .forEach(function (g) {
     PLATFORMS[g[0]] = { name: g[1], group: "games", color: "var(" + g[2] + ")", unit: "", link: "https://rawg.io/games/browse", linkText: "Open on RAWG", lists: GAME_LISTS };
   });
+// Official logos for the platforms that have one. PC uses the Windows logo and Mobile uses Apple and Android.
+PLATFORMS.gps.logo     = { light: "/logos/playstation.svg", dark: "/logos/playstation.svg", ratio: 60 / 47, h: 30, chip: "dk", textName: true };
+PLATFORMS.gxbox.logo   = { light: "/logos/xbox.svg", dark: "/logos/xbox.svg", ratio: 477.3 / 140.3, h: 24, chip: "dk" };
+PLATFORMS.gswitch.logo = { light: "/logos/nintendo.svg", dark: "/logos/nintendo.svg", ratio: 4.051, h: 22, chip: "wh", textName: true };
+PLATFORMS.gpc.logo     = { light: "/logos/windows.svg", dark: "/logos/windows.svg", ratio: 264.58 / 48.746, h: 22, chip: "dk" };
+PLATFORMS.gmobile.logo = { light: "/logos/apple.svg", dark: "/logos/apple.svg", ratio: 41.5 / 51, h: 24, chip: "dk",
+                           also: { light: "/logos/android.svg", dark: "/logos/android.svg", ratio: 133 / 22, h: 20, chip: "dk" } };
 Object.keys(PLATFORMS).forEach(function (k) { if (!PLATFORMS[k].group) PLATFORMS[k].group = "music"; });
 /* Keep these in step with COUNTRIES in server.js. */
 const COUNTRIES = [["ng", "Nigeria"], ["gh", "Ghana"], ["za", "South Africa"], ["ke", "Kenya"], ["gb", "United Kingdom"], ["us", "United States"]];
@@ -597,11 +610,14 @@ document.addEventListener("visibilitychange", function () {
 /* Official logo markup. One image if the same file works on light and dark pages, otherwise a light and a dark version.
    "textName" means the artwork has no wordmark, so the platform's name is written beside it. */
 function logoHtml(p) {
-  const L = p.logo, h = L.h || 24, w = Math.round(h * L.ratio);
+  return logoImgs(p, p.logo) + (p.logo.also ? logoImgs(p, p.logo.also) : "");
+}
+function logoImgs(p, L) {
+  const h = L.h || 24, w = Math.round(h * L.ratio);
   const size = ' width="' + w + '" height="' + h + '"';
   const alt = L.textName ? "" : p.name;
   if (L.light === L.dark) {
-    return '<img class="plat-logo' + (L.chipOnDark ? " logo-chip" : "") + '" src="' + L.light + '" alt="' + alt + '"' + size + '>';
+    return '<img class="plat-logo' + (L.chipOnDark ? " logo-chip" : "") + (L.chip ? " logo-chip-" + L.chip : "") + '" src="' + L.light + '" alt="' + alt + '"' + size + '>';
   }
   return '<img class="plat-logo logo-light" src="' + L.light + '" alt="' + alt + '"' + size + '>' +
          '<img class="plat-logo logo-dark" src="' + L.dark + '" alt=""' + size + '>';
@@ -678,10 +694,11 @@ function paint() {
   const shown = state.showAll ? items : items.slice(0, FIRST_PAGE);
   const heading = "Top " + (shown.length || FIRST_PAGE);
   const moviesMode = p.group !== "music";
-  document.getElementById("panel-title").innerHTML = moviesMode ? '<span class="dot" style="background:' + p.color + '"></span><span></span>' : p.logo ? logoHtml(p) + "<span>" + (p.logo.textName ? p.name + " " : "") + heading + "</span>"
+  const gameLogo = p.group === "games" && p.logo;
+  document.getElementById("panel-title").innerHTML = gameLogo ? logoHtml(p) + "<span></span>" : moviesMode ? '<span class="dot" style="background:' + p.color + '"></span><span></span>' : p.logo ? logoHtml(p) + "<span>" + (p.logo.textName ? p.name + " " : "") + heading + "</span>"
     : '<span class="dot" style="background:' + p.color + '"></span>' + p.name + " " + heading;
 
-  if (moviesMode) document.getElementById("panel-title").lastChild.textContent = p.group === "games" ? p.name + " · " + regionName(p, state.gameList).toLowerCase() : p.name + " · " + heading.toLowerCase();
+  if (moviesMode) document.getElementById("panel-title").lastChild.textContent = p.group === "games" ? (gameLogo ? (p.logo.textName ? p.name + " · " : "· ") : p.name + " · ") + regionName(p, state.gameList).toLowerCase() : p.name + " · " + heading.toLowerCase();
   const rows = shown.map(function (r, i) { return rowEl(r, p, data, i, enter); });
   if (!rows.length) {
     const li = document.createElement("li");
