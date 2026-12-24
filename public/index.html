@@ -325,6 +325,7 @@ li.row:hover { background: rgba(255, 255, 255, 0.18); }
   .panel, .modes, select, button { background: var(--surface); }
 }
 
+.panel.panel-wait { opacity: 0; }
 /* Cards float up and settle (with a small overshoot) whenever the Music, Movies or Games section is opened. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes floatin {
@@ -333,6 +334,7 @@ li.row:hover { background: rgba(255, 255, 255, 0.18); }
     78%  { transform: translate3d(0, -6px, 0) scale(1.008); }
     100% { opacity: 1; transform: none; filter: blur(0); }
   }
+  .panel.panel-wait { opacity: 0; transform: translate3d(0, 54px, 0) scale(0.93); }
   .panel.panel-float { animation: floatin 0.95s cubic-bezier(0.22, 1, 0.36, 1) both; }
   li.row.enter.float { animation: floatin 1s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(120ms + var(--i, 0) * 70ms); }
 }
@@ -530,6 +532,22 @@ const listEl = document.getElementById("list");
 const moreEl = document.getElementById("more");
 const moreBtn = document.getElementById("more-btn");
 let lastData = null;
+let waitTimer = 0;
+function showPanel(float) {
+  clearTimeout(waitTimer);
+  const panel = document.querySelector(".panel");
+  if (!panel) return;
+  panel.classList.remove("panel-wait", "panel-float");
+  if (float) { void panel.offsetWidth; panel.classList.add("panel-float"); }
+}
+function beginSwitch() {
+  // Hide the old cards at once; the new ones float in as soon as their data is ready (see paint).
+  animateNext = "float";
+  const panel = document.querySelector(".panel");
+  if (panel) { panel.classList.remove("panel-float"); panel.classList.add("panel-wait"); }
+  clearTimeout(waitTimer);
+  waitTimer = setTimeout(showPanel, 5000); // failsafe so a slow or failed load can never leave the panel hidden
+}
 let animateNext = true; // rows fade in after a tab or country change, not on the 5-minute refresh
 
 Object.keys(PLATFORMS).forEach(function (key) {
@@ -544,7 +562,7 @@ Object.keys(PLATFORMS).forEach(function (key) {
     state.platform = key;
     state.lastIn[PLATFORMS[key].group] = key;
     state.showAll = false;
-    animateNext = true;
+    beginSwitch();
     render();
     try { history.replaceState(null, "", "#" + key); } catch (e) {}
   });
@@ -554,16 +572,14 @@ document.querySelectorAll("#modes button").forEach(function (b) {
   b.addEventListener("click", function () {
     state.platform = state.lastIn[b.dataset.mode];
     state.showAll = false;
-    animateNext = "float"; // cards float in when switching between Music, Movies and Games
-    const panel = document.querySelector(".panel");
-    if (panel) { panel.classList.remove("panel-float"); void panel.offsetWidth; panel.classList.add("panel-float"); }
+    beginSwitch();
     render();
     try { history.replaceState(null, "", "#" + state.platform); } catch (e) {}
   });
 });
 regionSelect.addEventListener("change", function () {
   state.showAll = false;
-  animateNext = true;
+  beginSwitch();
   if (PLATFORMS[state.platform].group === "games") {
     state.gameList = regionSelect.value;
     try { localStorage.setItem("chartwatch-gamelist", state.gameList); } catch (e) {}
@@ -786,6 +802,7 @@ function paint() {
   stopPlayback();
   const enter = animateNext;
   animateNext = false;
+  showPanel(enter === "float");
   const items = data.items;
   const shown = state.showAll ? items : items.slice(0, FIRST_PAGE);
   const heading = "Top " + (shown.length || FIRST_PAGE);
