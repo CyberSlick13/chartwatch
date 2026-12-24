@@ -325,6 +325,18 @@ li.row:hover { background: rgba(255, 255, 255, 0.18); }
   .panel, .modes, select, button { background: var(--surface); }
 }
 
+/* Cards float up and settle (with a small overshoot) whenever the Music, Movies or Games section is opened. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes floatin {
+    0%   { opacity: 0; transform: translate3d(0, 54px, 0) scale(0.93); filter: blur(12px); }
+    55%  { opacity: 1; filter: blur(0); }
+    78%  { transform: translate3d(0, -6px, 0) scale(1.008); }
+    100% { opacity: 1; transform: none; filter: blur(0); }
+  }
+  .panel.panel-float { animation: floatin 0.95s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  li.row.enter.float { animation: floatin 1s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(120ms + var(--i, 0) * 70ms); }
+}
+
 /* ---- Opening splash: the logo bars rise like an equalizer, the wordmark blurs in, then the page slides up. ---- */
 :root { --ios: cubic-bezier(.32, .72, 0, 1); --ios-out: cubic-bezier(.22, 1, .36, 1); }
 html.splash-on { overflow: hidden; }
@@ -542,7 +554,9 @@ document.querySelectorAll("#modes button").forEach(function (b) {
   b.addEventListener("click", function () {
     state.platform = state.lastIn[b.dataset.mode];
     state.showAll = false;
-    animateNext = true;
+    animateNext = "float"; // cards float in when switching between Music, Movies and Games
+    const panel = document.querySelector(".panel");
+    if (panel) { panel.classList.remove("panel-float"); void panel.offsetWidth; panel.classList.add("panel-float"); }
     render();
     try { history.replaceState(null, "", "#" + state.platform); } catch (e) {}
   });
@@ -709,7 +723,8 @@ function safeUrl(u) { return encodeURI(u).replace(/"/g, "%22"); }
 function rowEl(r, p, data, i, enter) {
   const feature = r.rank === 1;
   const li = document.createElement("li");
-  li.className = "row" + (p.group === "movies" ? " movie" : p.group === "games" ? " game" : "") + (feature ? " feature" : "") + (r.rank <= 3 ? " top3" : "") + (enter ? " enter" : "");
+  li.className = "row" + (p.group === "movies" ? " movie" : p.group === "games" ? " game" : "") + (feature ? " feature" : "") + (r.rank <= 3 ? " top3" : "") + (enter ? " enter" + (enter === "float" ? " float" : "") : "");
+  li.style.setProperty("--i", Math.min(i, 9)); // stagger for the entrance animations
   li.style.setProperty("--i", String(Math.min(i, 10)));
 
   const rank = '<div class="rank"><span class="num">' + r.rank + '</span>' + moveHtml(r) + '</div>';
